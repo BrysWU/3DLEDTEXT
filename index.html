@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>3D Text STL Generator</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="container">
+    <h1>3D Text STL Generator</h1>
+
+    <div class="controls">
+      <label>Text
+        <input id="textInput" type="text" value="LED" />
+      </label>
+
+      <label>Font file (TTF/OTF) — or use default
+        <input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2" />
+      </label>
+
+      <label>Font URL (optional)
+        <input id="fontUrl" type="text" placeholder="Optional remote TTF/OTF URL" />
+      </label>
+
+      <label>Font size (units for extrusion, larger = bigger model)
+        <input id="fontSize" type="number" value="200" min="10" />
+      </label>
+
+      <label>Bottom thickness (mm)
+        <input id="bottomThickness" type="number" value="12" min="1" />
+      </label>
+
+      <label>Top thickness (mm)
+        <input id="topThickness" type="number" value="2" min="0.5" step="0.1" />
+      </label>
+
+      <label>Base plate thickness (mm) (creates a floor under letters for an LED cavity)
+        <input id="basePlateThickness" type="number" value="1.5" min="0" step="0.1" />
+      </label>
+
+      <label>Scale multiplier (for physical size)
+        <input id="scaleMultiplier" type="number" value="1" min="0.01" step="0.01" />
+      </label>
+
+      <div class="row">
+        <button id="loadDefaultFont">Use default font</button>
+        <button id="createBtn">Create STLs</button>
+        <button id="downloadAllBtn" disabled>Download STLs (.zip)</button>
+      </div>
+
+      <div id="messages" class="messages"></div>
+
+      <div class="downloads" id="downloads"></div>
+    </div>
+
+    <div id="viewer" class="viewer"></div>
+  </div>
+
+  <!-- Libraries -->
+  <script src="https://unpkg.com/three@0.154.0/build/three.min.js"></script>
+  <script src="https://unpkg.com/three@0.154.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://unpkg.com/three@0.154.0/examples/js/exporters/STLExporter.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/opentype.js/1.3.4/opentype.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.0/jszip.min.js"></script>
+
+  <script src="script.js"></script>
+</body>
+</html>
