@@ -57,10 +57,12 @@
     <div id="viewer" class="viewer"></div>
   </div>
 
-  <!-- Libraries -->
-  <script src="https://unpkg.com/three@0.154.0/build/three.min.js"></script>
-  <script src="https://unpkg.com/three@0.154.0/examples/js/controls/OrbitControls.js"></script>
-  <script src="https://unpkg.com/three@0.154.0/examples/js/exporters/STLExporter.js"></script>
+  <!-- NOTE: Using Three.js r0.146.0 build + matching examples/js so OrbitControls and STLExporter attach to global THREE.
+       This avoids runtime errors like "THREE.OrbitControls is not a constructor" when using newer r150+ builds that prefer ES modules. -->
+  <script src="https://unpkg.com/three@0.146.0/build/three.min.js"></script>
+  <script src="https://unpkg.com/three@0.146.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://unpkg.com/three@0.146.0/examples/js/exporters/STLExporter.js"></script>
+
   <script src="https://cdnjs.cloudflare.com/ajax/libs/opentype.js/1.3.4/opentype.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.0/jszip.min.js"></script>
 

@@ -26,15 +26,15 @@ let loadedFont = null;
 let loadedFontName = null;
 let lastGenerated = { top: null, bottom: null };
 
-// Default font file (raw GitHub URL)
-const DEFAULT_FONT_URL = 'https://raw.githubusercontent.com/google/fonts/main/apache/roboto/Roboto-Regular.ttf';
+// Use jsDelivr to reliably serve the default Roboto font (avoid raw.githubusercontent 404 issues)
+const DEFAULT_FONT_URL = 'https://cdn.jsdelivr.net/gh/google/fonts@main/apache/roboto/Roboto-Regular.ttf';
 
 function setMessage(msg, isError = false) {
   messages.textContent = msg || '';
   messages.style.color = isError ? '#ffb4b4' : '';
 }
 
-// Load default font
+// Load default font button fills the URL
 loadDefaultBtn.addEventListener('click', () => {
   fontUrlInput.value = DEFAULT_FONT_URL;
   setMessage('Default font URL set. Click Create STLs to load and generate.');
@@ -59,24 +59,31 @@ fontFileInput.addEventListener('change', (ev) => {
 });
 
 // Utility: load font (from uploaded parsed font or url)
+// Returns a Promise resolving to an opentype Font
 async function loadFontIfNeeded() {
   if (loadedFont) return loadedFont;
   const url = fontUrlInput.value.trim();
-  if (!url) {
-    setMessage('No font loaded or provided. Using default font URL.');
-    return await new Promise((res, rej) => {
-      opentype.load(DEFAULT_FONT_URL, (err, font) => {
-        if (err) { setMessage('Failed to load default font: ' + err.message, true); rej(err); }
-        else { loadedFont = font; loadedFontName = 'Default Roboto'; res(font); }
-      });
-    });
-  }
+  const chooseUrl = url || DEFAULT_FONT_URL;
   return await new Promise((res, rej) => {
-    setMessage('Loading font from URL...');
-    opentype.load(url, (err, font) => {
-      if (err) { setMessage('Failed to load font: ' + err.message, true); rej(err); }
-      else { loadedFont = font; loadedFontName = url; setMessage('Font loaded: ' + url); res(font); }
-    });
+    setMessage('Loading font from URL: ' + chooseUrl);
+    try {
+      opentype.load(chooseUrl, (err, font) => {
+        if (err) {
+          console.error('opentype.load error', err);
+          setMessage('Failed to load font: ' + (err && err.message ? err.message : String(err)), true);
+          rej(err);
+        } else {
+          loadedFont = font;
+          loadedFontName = chooseUrl;
+          setMessage('Font loaded: ' + chooseUrl);
+          res(font);
+        }
+      });
+    } catch (err) {
+      console.error(err);
+      setMessage('Unexpected error loading font: ' + err.message, true);
+      rej(err);
+    }
   });
 }
 
@@ -99,9 +106,15 @@ function initThree() {
   renderer.setSize(width, height);
   container.appendChild(renderer.domElement);
 
-  controls = new THREE.OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.target.set(0, 0, 0);
+  // OrbitControls from examples/js should have attached to THREE as THREE.OrbitControls
+  if (typeof THREE.OrbitControls !== 'function' && typeof THREE.OrbitControls !== 'object') {
+    // Some environments use class or function; at least ensure it exists
+    setMessage('Warning: THREE.OrbitControls not present on THREE. Controls may not work.', true);
+  } else {
+    controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 0, 0);
+  }
 
   const light1 = new THREE.DirectionalLight(0xffffff, 0.9);
   light1.position.set(0.5, 1, 0.75);
@@ -114,7 +127,7 @@ function initThree() {
 
 function onWindowResize() {
   const container = document.getElementById('viewer');
-  if (!container) return;
+  if (!container || !camera || !renderer) return;
   camera.aspect = container.clientWidth / container.clientHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(container.clientWidth, container.clientHeight);
@@ -122,38 +135,37 @@ function onWindowResize() {
 
 function animate() {
   requestAnimationFrame(animate);
-  if (controls) controls.update();
-  if (renderer) renderer.render(scene, camera);
+  if (controls && controls.update) controls.update();
+  if (renderer && scene && camera) renderer.render(scene, camera);
 }
 
 // Convert opentype path to THREE.Shape (handles curves)
 function pathToShapes(path, fontScale) {
-  // path.commands is an array of {type: 'M'|'L'|'C'|'Q'|'Z', x, y, x1, y1, ...}
   const shapes = [];
   let currentShape = null;
   path.commands.forEach(cmd => {
     const type = cmd.type;
-    if (type === 'M') {
+    if (type === 'M' || type === 'm') {
       currentShape = new THREE.Shape();
       currentShape.moveTo(cmd.x * fontScale, -cmd.y * fontScale);
       shapes.push(currentShape);
-    } else if (type === 'L') {
+    } else if (type === 'L' || type === 'l') {
       if (!currentShape) return;
       currentShape.lineTo(cmd.x * fontScale, -cmd.y * fontScale);
-    } else if (type === 'C') {
+    } else if (type === 'C' || type === 'c') {
       if (!currentShape) return;
       currentShape.bezierCurveTo(
         cmd.x1 * fontScale, -cmd.y1 * fontScale,
         cmd.x2 * fontScale, -cmd.y2 * fontScale,
         cmd.x * fontScale, -cmd.y * fontScale
       );
-    } else if (type === 'Q') {
+    } else if (type === 'Q' || type === 'q') {
       if (!currentShape) return;
       currentShape.quadraticCurveTo(
         cmd.x1 * fontScale, -cmd.y1 * fontScale,
         cmd.x * fontScale, -cmd.y * fontScale
       );
-    } else if (type === 'Z') {
+    } else if (type === 'Z' || type === 'z') {
       if (!currentShape) return;
       currentShape.closePath();
     }
@@ -161,7 +173,7 @@ function pathToShapes(path, fontScale) {
   return shapes;
 }
 
-// Build shapes for full text (handles glyph positioning)
+// Create shapes for an entire string using opentype glyph positioning
 function buildTextShapes(font, text, fontSize) {
   const fontScale = 1 / font.unitsPerEm * fontSize;
   let x = 0;
@@ -169,8 +181,7 @@ function buildTextShapes(font, text, fontSize) {
   for (const ch of text) {
     const glyph = font.charToGlyph(ch);
     const glyphPath = glyph.getPath(x, 0, fontSize);
-    const shapes = pathToShapes(glyphPath, 1); // path already in px size because getPath used fontSize
-    // getPath returns absolute positions already positioned at x offset
+    const shapes = pathToShapes(glyphPath, 1);
     shapes.forEach(s => allShapes.push(s));
     x += glyph.advanceWidth * fontScale;
   }
@@ -179,17 +190,15 @@ function buildTextShapes(font, text, fontSize) {
 
 // Create extruded meshes for top and bottom
 function createMeshesFromShapes(shapes, options) {
-  // shapes: array of THREE.Shape (may include holes as children if they were created closed)
-  // options: {bottomThickness, topThickness, basePlateThickness, scaleMultiplier}
   const { bottomThickness, topThickness, basePlateThickness, scaleMultiplier } = options;
 
   // Group to compute bounds / center
-  const group = new THREE.Group();
-
-  // Create bottom walls (extruded shapes) on top of base plate
-  const extrudeSettingsBottom = { depth: bottomThickness, bevelEnabled: false, steps: 1 };
   const bottomMaterial = new THREE.MeshStandardMaterial({ color: 0x000000 });
+  const topMaterial = new THREE.MeshStandardMaterial({ color: 0xf8f8f8, opacity: 0.95, transparent: true });
+
   const bottomGroup = new THREE.Group();
+  const extrudeSettingsBottom = { depth: bottomThickness, bevelEnabled: false, steps: 1 };
+
   shapes.forEach(shape => {
     const geom = new THREE.ExtrudeGeometry(shape, extrudeSettingsBottom);
     geom.computeBoundingBox();
@@ -197,8 +206,7 @@ function createMeshesFromShapes(shapes, options) {
     bottomGroup.add(mesh);
   });
 
-  // Create base plate (a thin rectangle covering bounding box of shapes)
-  // Determine bounds
+  // Determine bounding box of shapes to create base plate
   const allBoxes = [];
   bottomGroup.children.forEach(m => {
     m.geometry.computeBoundingBox();
@@ -216,57 +224,48 @@ function createMeshesFromShapes(shapes, options) {
       maxY = Math.max(maxY, b.max.y);
     });
   }
-  // create base plate as simple box
-  const plateWidth = (maxX - minX) * scaleMultiplier + 8; // small margin
-  const plateDepth = (maxY - minY) * scaleMultiplier + 8;
+
+  // create base plate as simple box that sits under letters
+  const margin = 8;
+  const plateWidth = (maxX - minX) * scaleMultiplier + margin;
+  const plateDepth = (maxY - minY) * scaleMultiplier + margin;
   const plateGeom = new THREE.BoxGeometry(plateWidth, plateDepth, basePlateThickness);
   const plateMat = new THREE.MeshStandardMaterial({ color: 0x101010 });
   const plate = new THREE.Mesh(plateGeom, plateMat);
-  // center plate under shapes and lower slightly
   plate.rotation.x = Math.PI / 2;
-  // x,y plane mapping: We used shapes' coordinates as X horizontal and Y vertical (inverted y)
-  // three box is created centered at origin; shift so plate top aligns with z = 0
   plate.position.set((minX + maxX) / 2, -(minY + maxY) / 2, -basePlateThickness / 2);
 
-  // shift bottomGroup so they sit on top of plate
-  // extruded shapes were created with z from 0 to bottomThickness; we will place them such that bottom of extrude sits on plate top (z = basePlateThickness / 2)
   bottomGroup.children.forEach(m => {
     m.position.set(0, 0, basePlateThickness / 2);
   });
 
-  // create final bottom mesh group
   const bottomFinal = new THREE.Group();
   bottomFinal.add(plate);
   bottomFinal.add(bottomGroup);
 
-  // Top: thin extrude of same shapes (top cover), placed on top of bottom walls
-  const extrudeSettingsTop = { depth: topThickness, bevelEnabled: false, steps: 1 };
-  const topMaterial = new THREE.MeshStandardMaterial({ color: 0xf8f8f8, opacity: 0.95, transparent: true });
+  // Top group
   const topGroup = new THREE.Group();
+  const extrudeSettingsTop = { depth: topThickness, bevelEnabled: false, steps: 1 };
   shapes.forEach(shape => {
     const geom = new THREE.ExtrudeGeometry(shape, extrudeSettingsTop);
     const mesh = new THREE.Mesh(geom, topMaterial);
-    // place top on top of walls: walls' top z coordinate = basePlateThickness + bottomThickness
     mesh.position.set(0, 0, basePlateThickness + bottomThickness);
     topGroup.add(mesh);
   });
 
-  // Apply scaleMultiplier if not 1
+  // Apply scale multiplier if not 1
   if (scaleMultiplier !== 1) {
-    const s = scaleMultiplier;
-    bottomFinal.scale.set(s, s, s);
-    topGroup.scale.set(s, s, s);
+    bottomFinal.scale.set(scaleMultiplier, scaleMultiplier, scaleMultiplier);
+    topGroup.scale.set(scaleMultiplier, scaleMultiplier, scaleMultiplier);
   }
 
   // Center objects at origin (compute bounding box and center)
   const box = new THREE.Box3().setFromObject(bottomFinal);
   box.union(new THREE.Box3().setFromObject(topGroup));
   const center = box.getCenter(new THREE.Vector3());
-  // move groups so center is at origin
   bottomFinal.position.sub(center);
   topGroup.position.sub(center);
 
-  // return
   return { bottom: bottomFinal, top: topGroup };
 }
 
@@ -294,21 +293,7 @@ async function createAndExport() {
     const scaleMultiplier = parseFloat(scaleMultiplierInput.value) || 1;
 
     setMessage('Building shapes from text...');
-    // Build shapes using opentype char positioning
-    // Important: use glyph.getPath(x, y, fontSize) to get absolute positions, then convert to THREE shapes
-    // We'll iterate glyphs and append shapes, tracking x position with advanceWidth
-    const fontScale = 1 / font.unitsPerEm * fontSize;
-    let x = 0;
-    const shapes = [];
-    for (const ch of text) {
-      const glyph = font.charToGlyph(ch);
-      const glyphPath = glyph.getPath(x, 0, fontSize);
-      // Convert path commands
-      const localShapes = pathToShapes(glyphPath, 1);
-      // Add shapes to array
-      localShapes.forEach(s => shapes.push(s));
-      x += glyph.advanceWidth * fontScale;
-    }
+    const shapes = buildTextShapes(font, text, fontSize);
 
     if (shapes.length === 0) {
       setMessage('No shapes generated from text (empty input or unsupported glyphs).', true);
@@ -336,7 +321,7 @@ async function createAndExport() {
     bbox.union(new THREE.Box3().setFromObject(meshes.top));
     const size = bbox.getSize(new THREE.Vector3());
     const center = bbox.getCenter(new THREE.Vector3());
-    controls.target.copy(center);
+    if (controls && controls.target) controls.target.copy(center);
     camera.position.set(center.x + size.x * 1.2, center.y - size.y * 1.2, center.z + Math.max(size.x, size.y) * 1.2);
     camera.lookAt(center);
 
@@ -367,7 +352,7 @@ async function createAndExport() {
     setMessage('Done. Preview shown and STL download links ready.');
   } catch (err) {
     console.error(err);
-    setMessage('Error: ' + (err.message || err), true);
+    setMessage('Error: ' + (err && err.message ? err.message : String(err)), true);
   } finally {
     createBtn.disabled = false;
   }
